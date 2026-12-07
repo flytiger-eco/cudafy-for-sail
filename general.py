@@ -5,7 +5,7 @@ five passes:
 
   1. compile chain (compile_chain.py) -- compiler driver rename, arch flags,
      PPU-only defines; runs first so its drop rules see the original flag text;
-  2. compatibility map -- exact incremental identifiers and header filenames;
+  2. SDK 2v3 map -- exact SDK 2.3 identifiers and header filenames;
   3. string keys -- map entries that are not plain identifiers (diagnostic
      phrases, header names, include-path fragments, sonames);
   4. identifiers -- exact token lookup plus an underscore-boundary suffix
@@ -57,17 +57,17 @@ for _map in (SDK_DIRECTORY_MAP, SDK_HEADER_MAP, SDK_FUNCTION_MAP,
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _IS_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
-_COMPAT_TOKEN_KEYS = sorted(
+_SDK_2V3_TOKEN_KEYS = sorted(
     (k for k in SDK_2V3_MAP if _IS_IDENTIFIER.match(k)), key=len, reverse=True
 )
-_COMPAT_HEADER_KEYS = sorted(
+_SDK_2V3_HEADER_KEYS = sorted(
     (k for k in SDK_2V3_MAP if not _IS_IDENTIFIER.match(k)), key=len, reverse=True
 )
-_COMPAT_PATTERN = re.compile(
+_SDK_2V3_PATTERN = re.compile(
     r"(?<!\w)(?:%s)(?!\w)|"
     r"(?<![^\s/\\\"'<>(){}\[\],;=:])(?:%s)(?![^\s\"'<>(){}\[\],;=:])"
-    % ("|".join(re.escape(k) for k in _COMPAT_TOKEN_KEYS),
-       "|".join(re.escape(k) for k in _COMPAT_HEADER_KEYS))
+    % ("|".join(re.escape(k) for k in _SDK_2V3_TOKEN_KEYS),
+       "|".join(re.escape(k) for k in _SDK_2V3_HEADER_KEYS))
 )
 
 # Entries whose key is not a plain identifier.
@@ -163,8 +163,8 @@ def _identifier_sub(match):
     return token
 
 
-def _apply_compat_map(content: str) -> str:
-    return _COMPAT_PATTERN.sub(lambda m: SDK_2V3_MAP[m.group(0)], content)
+def _apply_sdk_2v3_map(content: str) -> str:
+    return _SDK_2V3_PATTERN.sub(lambda m: SDK_2V3_MAP[m.group(0)], content)
 
 
 def convert_text(content: str) -> str:
@@ -172,7 +172,7 @@ def convert_text(content: str) -> str:
     content, pragma_stash = _protect_pragma_lines(content)
     content, string_stash = _protect_strings(content)
     content = apply_compile_chain(content)
-    content = _apply_compat_map(content)
+    content = _apply_sdk_2v3_map(content)
     content = re.sub(r'(?<![\w-])-lpccl(?![\w-])', '-lnccl', content)
     if _STRING_PATTERN.pattern:
         content = _STRING_PATTERN.sub(
