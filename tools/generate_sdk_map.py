@@ -42,6 +42,9 @@ PPU_INCLUDE_DIRS = [
 CUDA_INCLUDE_DIR = "/usr/local/PPU_SDK/CUDA_SDK/include"
 
 OUT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(OUT_DIR))
+from sdk_compat_map import SDK_COMPAT_MAP
+
 MAP_OUT = OUT_DIR / "sdk_map.py"
 REPORT_OUT = OUT_DIR / "unmapped_sdk_tokens.txt"
 
@@ -244,6 +247,23 @@ BLOCKED_KEYS = {
 # hgrand_* is a driver-side RNG namespace that does not correspond to curand
 # one-to-one; none of the supported repositories use it.
 EXCLUDED_TOKEN_PREFIXES = ("hgrand", "HGRAND")
+
+TEXTURE_KEYS = {
+    "texture_types",
+    "texture_types.h",
+    "texture_types.hpp",
+    "hggc_texture_types",
+    "hggc_texture_types.h",
+    "hggc_texture_types.hpp",
+    "cuda_texture_types",
+    "cuda_texture_types.h",
+    "cuda_texture_types.hpp",
+}
+
+
+def _reserved_mapping_key(token):
+    return token in TEXTURE_KEYS or token in SDK_COMPAT_MAP
+
 
 # Historical token pairs, frozen once from the pre-general per-repo scripts
 # (their generic token tables). These pairs are validated conversion
@@ -487,7 +507,8 @@ def main() -> int:
     verified = {}
     unverified = {}
     for token, sources in sorted(candidates.items()):
-        if token in NEVER_MAP or token.startswith(EXCLUDED_TOKEN_PREFIXES):
+        if (token in NEVER_MAP or token.startswith(EXCLUDED_TOKEN_PREFIXES)
+                or _reserved_mapping_key(token)):
             continue
         if token.endswith(HEADER_SUFFIXES):
             picked = None
@@ -515,7 +536,8 @@ def main() -> int:
     # A merged pair joins the SDK_* maps when both sides exist in the SDK
     # trees; otherwise it becomes a NON_SDK_* entry.
     for token, sub in sorted(HISTORICAL_TOKENS):
-        if token in NEVER_MAP or token.startswith(EXCLUDED_TOKEN_PREFIXES):
+        if (token in NEVER_MAP or token.startswith(EXCLUDED_TOKEN_PREFIXES)
+                or _reserved_mapping_key(token)):
             print(f"WARNING: blocked historical pair ignored: {token} -> {sub}")
             continue
         if token in verified:
@@ -542,6 +564,11 @@ def main() -> int:
         verified[token] = sub
     for token, sub in non_sdk_macros.items():
         verified[token] = sub
+
+    verified = {token: sub for token, sub in verified.items()
+                if not _reserved_mapping_key(token)}
+    unverified = {token: value for token, value in unverified.items()
+                  if not _reserved_mapping_key(token)}
 
     # Split every pair into the SDK-confirmed (a) and non-SDK (b) halves. A
     # pair is SDK-confirmed when the token occurs in the PPU headers and the
@@ -576,6 +603,8 @@ def main() -> int:
     sdk_prefix_open = {}
     non_sdk_prefix_open = {}
     for token, sub in CURATED_PREFIX_OPEN:
+        if _reserved_mapping_key(token):
+            continue
         if token in ppu_all_tokens and (sub in cuda_tokens or sub in cuda_file_names):
             sdk_prefix_open[token] = sub
         else:

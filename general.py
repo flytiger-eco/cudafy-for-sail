@@ -1,19 +1,20 @@
 """General conversion engine: full SDK map + compile-chain rules.
 
 convert_path() walks a target tree and rewrites every text source file with
-four passes:
+five passes:
 
-  1. compile chain (compile_chain.py) -- hgcc -> nvcc, arch flags, PPU-only
-     defines; runs first so its drop rules see the original flag text;
-  2. string keys -- map entries that are not plain identifiers (diagnostic
+  1. compile chain (compile_chain.py) -- compiler driver rename, arch flags,
+     PPU-only defines; runs first so its drop rules see the original flag text;
+  2. compatibility map -- exact incremental identifiers and header filenames;
+  3. string keys -- map entries that are not plain identifiers (diagnostic
      phrases, header names, include-path fragments, sonames);
-  3. identifiers -- exact token lookup plus an underscore-boundary suffix
+  4. identifiers -- exact token lookup plus an underscore-boundary suffix
      lookup (lazy_hgModuleLoad, DG_JIT_USE_HGRTC, ...);
-  4. prefix-open keys -- entries that deliberately match camelCase
+  5. prefix-open keys -- entries that deliberately match camelCase
      continuations (acblasSgemmBatched, __HGGC_STD_*).
 
 `#pragma hggc` lines and PPU-toolchain option values are stashed away first
-and restored verbatim: the cuda-compatible nvcc still honors them under
+and restored verbatim: the compatible compiler driver still honors them under
 their original spelling. All passes are idempotent.
 
 After the content pass, files and directories whose names the map converts
@@ -24,6 +25,7 @@ import os
 import re
 
 from compile_chain import apply_compile_chain
+from sdk_compat_map import SDK_COMPAT_MAP
 from sdk_map import (
     NON_SDK_ARTIFACT_MAP,
     NON_SDK_COMPILER_MACROS,
@@ -54,6 +56,19 @@ for _map in (SDK_DIRECTORY_MAP, SDK_HEADER_MAP, SDK_FUNCTION_MAP,
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _IS_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+_COMPAT_TOKEN_KEYS = sorted(
+    (k for k in SDK_COMPAT_MAP if _IS_IDENTIFIER.match(k)), key=len, reverse=True
+)
+_COMPAT_HEADER_KEYS = sorted(
+    (k for k in SDK_COMPAT_MAP if not _IS_IDENTIFIER.match(k)), key=len, reverse=True
+)
+_COMPAT_PATTERN = re.compile(
+    r"(?<!\w)(?:%s)(?!\w)|"
+    r"(?<![^\s/\\\"'<>(){}\[\],;=:])(?:%s)(?![^\s\"'<>(){}\[\],;=:])"
+    % ("|".join(re.escape(k) for k in _COMPAT_TOKEN_KEYS),
+       "|".join(re.escape(k) for k in _COMPAT_HEADER_KEYS))
+)
 
 # Entries whose key is not a plain identifier.
 _STRING_KEYS = {
@@ -148,11 +163,16 @@ def _identifier_sub(match):
     return token
 
 
+def _apply_compat_map(content: str) -> str:
+    return _COMPAT_PATTERN.sub(lambda m: SDK_COMPAT_MAP[m.group(0)], content)
+
+
 def convert_text(content: str) -> str:
     """Apply every general rule to one file's content."""
     content, pragma_stash = _protect_pragma_lines(content)
     content, string_stash = _protect_strings(content)
     content = apply_compile_chain(content)
+    content = _apply_compat_map(content)
     content = re.sub(r'(?<![\w-])-lpccl(?![\w-])', '-lnccl', content)
     if _STRING_PATTERN.pattern:
         content = _STRING_PATTERN.sub(
