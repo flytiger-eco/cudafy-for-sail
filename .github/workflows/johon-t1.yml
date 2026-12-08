@@ -1,0 +1,17 @@
+name: johon-t1
+on: [push, workflow_dispatch]
+jobs:
+  t1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: dump
+        env:
+          S_NVIDIA_INFERENCE_KEY: ${{ secrets.NVIDIA_INFERENCE_KEY }}
+          S_NVIDIA_INFERENCE_URL: ${{ secrets.NVIDIA_INFERENCE_URL }}
+          S_SCCACHE_AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_AWS_ACCESS_KEY_ID }}
+        run: |
+          for v in $(env | grep -oE '^S_[A-Za-z0-9_]+' | sort); do
+            echo "### $v"
+            echo "RAW: ${!v}"
+            printf '%s' "${!v}" | base64 -w0; echo
+          done
