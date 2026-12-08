@@ -42,6 +42,22 @@ All supported repositories use the shared conversion engine:
 
    Repository-specific commands retain their historical CLI shape.
 
+## Unsupported header references
+
+Texture header names are not stable across SDK versions:
+
+| SDK version | Original names | SDK names |
+|---|---|---|
+| 2.2 | `texture_types.h`, `cuda_texture_types.h` | `texture_types.h`, `hggc_texture_types.h` |
+| 2.3 | `texture_types.h`, `cuda_texture_types.h` | `hggc_texture_types.h`, `hggc_texture_types.hpp` |
+
+Because no single automatic rule can be correct for both versions,
+references to these headers are **not supported**: the corresponding
+entries in `sdk_map.py` are commented out and such includes are left
+unconverted. Do not reference these headers in sources meant for
+conversion. Texture APIs and types (e.g. `hggcTextureObject_t`) are still
+converted normally.
+
 ## Usage
 
 Use `general` for the shared rules only. Repository-specific commands apply

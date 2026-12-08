@@ -52,7 +52,11 @@ SDK_HEADER_MAP = {
     'hggc_math_constants.h': 'math_constants.h',
     'acrand_mtgp32_host.h': 'curand_mtgp32_host.h',
     'hggc_library_types.h': 'library_types.h',
-    'hggc_texture_types.h': 'cuda_texture_types.h',
+    # Unsupported: texture header names differ across SDK versions (2.2 ships
+    # texture_types.h / hggc_texture_types.h, 2.3 ships hggc_texture_types.h /
+    # hggc_texture_types.hpp), so no single mapping is correct for both.
+    # References to these headers are not converted; see README.
+    # 'hggc_texture_types.h': 'cuda_texture_types.h',
     'hggc_device_types.h': 'device_types.h',
     'hggc_profiler_api.h': 'cuda_profiler_api.h',
     'hgtxImplOpenCL_v3.h': 'nvtxImplOpenCL_v3.h',
@@ -14519,7 +14523,8 @@ SDK_FUNCTION_MAP = {
     'hggcVideoCodec_VC1': 'cudaVideoCodec_VC1',
     'hggcVideoCodec_VP8': 'cudaVideoCodec_VP8',
     'hggcVideoCodec_VP9': 'cudaVideoCodec_VP9',
-    'hggc_texture_types': 'cuda_texture_types',
+    # Unsupported: texture header stem; see the note in SDK_HEADER_MAP.
+    # 'hggc_texture_types': 'cuda_texture_types',
     'hgjpegBufferDevice': 'nvjpegBufferDevice',
     'hgjpegBufferPinned': 'nvjpegBufferPinned',
     'hgjpegCreateSimple': 'nvjpegCreateSimple',
