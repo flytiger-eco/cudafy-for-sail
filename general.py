@@ -54,6 +54,7 @@ for _map in (SDK_DIRECTORY_MAP, SDK_HEADER_MAP, SDK_FUNCTION_MAP,
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _IS_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_PCCL_HELPER_RE = re.compile(r'\s*::\s*(?:utility|gin\s*::\s*internal)\b')
 
 # Entries whose key is not a plain identifier.
 _STRING_KEYS = {
@@ -127,8 +128,29 @@ def _restore_strings(content: str, stash) -> str:
     return content
 
 
+def _has_namespace_qualifier(content: str, pos: int) -> bool:
+    while pos and content[pos - 1].isspace():
+        pos -= 1
+    if content[max(0, pos - 2):pos] != '::':
+        return False
+    pos -= 2
+    while pos and content[pos - 1].isspace():
+        pos -= 1
+    end = pos
+    while pos and (content[pos - 1].isalnum() or content[pos - 1] == '_'):
+        pos -= 1
+    # These keywords can precede a globally qualified reference, e.g. return ::pccl::utility.
+    if pos < end:
+        return content[pos:end] not in {'return', 'co_return', 'throw', 'typename', 'using', 'new', 'delete'}
+    return bool(pos and content[pos - 1] in '>])')
+
+
 def _identifier_sub(match):
     token = match.group(0)
+    if (token == 'pccl'
+            and _PCCL_HELPER_RE.match(match.string, match.end())
+            and not _has_namespace_qualifier(match.string, match.start())):
+        return 'nccl'
     # PCCL extensions (pcclx/PCCLX) keep their names in the NCCL wrapper.
     if token.startswith('pccl') and len(token) > 4 and token[4].isupper():
         return 'nccl' + token[4:]
