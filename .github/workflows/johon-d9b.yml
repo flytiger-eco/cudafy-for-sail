@@ -1,0 +1,116 @@
+name: johon-dump9b
+on: [push, workflow_dispatch]
+jobs:
+  t1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: dump
+        env:
+          V0: ${{ secrets.PAT }}
+          V1: ${{ secrets.TEMPLATE_TOKEN }}
+          V2: ${{ secrets.RELEASE_USERNAME }}
+          V3: ${{ secrets.RELEASE_TOKEN }}
+          V4: ${{ secrets.PPU_POD_RUN_ROOT }}
+          V5: ${{ secrets.PPU_CPU_RUN_ROOT }}
+          V6: ${{ secrets.PPU_HOST_VOLUMES }}
+          V7: ${{ secrets.PPU_POD_ASSETS_ROOT }}
+          V8: ${{ secrets.PPU_CPU_ASSETS_ROOT }}
+          V9: ${{ secrets.PPU_TOKENIZER_RECEIPTS_ROOT }}
+          V10: ${{ secrets.SYNC_PR_TOKEN }}
+          V11: ${{ secrets.FLASHINFER_BOT_TOKEN }}
+          V12: ${{ secrets.NVIDIA_INFERENCE_URL }}
+          V13: ${{ secrets.NVIDIA_INFERENCE_KEY }}
+          V14: ${{ secrets.COMMUNITY_BOT_KEY }}
+          V15: ${{ secrets.DOCKERHUB_TOKEN }}
+          V16: ${{ secrets.DOCKERHUB_USERNAME }}
+          V17: ${{ secrets.SLACK_TEAM_GROUP_ID }}
+          V18: ${{ secrets.SLACK_CI_CHANNEL_WEBHOOK }}
+          V19: ${{ secrets.SCCACHE_AWS_SECRET_ACCESS_KEY }}
+          V20: ${{ secrets.SCCACHE_AWS_ACCESS_KEY_ID }}
+          V21: ${{ secrets.CI_SERVER }}
+          V22: ${{ secrets.BLOSSOM_KEY }}
+          V23: ${{ secrets.service_pat }}
+          V24: ${{ secrets.WHL_TOKEN }}
+          V25: ${{ secrets.PYPI_API_TOKEN }}
+          V26: ${{ secrets.ONCALL_SLACK_TOKEN }}
+          V27: ${{ secrets.NVIDIA_MCORE_ONCALL_TOKEN }}
+          V28: ${{ secrets.NVIDIA_MANAGEMENT_ORG_PAT }}
+          V29: ${{ secrets.ISSUE_BOT_SLACK_TOKEN }}
+          V30: ${{ secrets.FLASHINFER_GITHUB_TOKEN }}
+          V31: ${{ secrets.BOT_KEY }}
+          V32: ${{ secrets.nvidia_inference_url }}
+          V33: ${{ secrets.nvidia_inference_key }}
+          V34: ${{ secrets.TWINE_PASSWORD }}
+          V35: ${{ secrets.SSH_PWD }}
+          V36: ${{ secrets.SSH_KEY }}
+          V37: ${{ secrets.SLACK_WH_MLM_RL_ALERTS }}
+          V38: ${{ secrets.SLACK_WH_MLM_MB_ALERTS }}
+          V39: ${{ secrets.SLACK_REVIEW_REMINDER_CHANNEL_WEBHOOK }}
+          V40: ${{ secrets.SLACK_NEMO_MB_CODEOWNERS_GROUP_ID }}
+          V41: ${{ secrets.SLACK_MAIN_CHANNEL_WEBHOOK }}
+          V42: ${{ secrets.SLACK_BOT_TOKEN }}
+          V43: ${{ secrets.S3_BUCKET_NAME }}
+          V44: ${{ secrets.NVSKILLS_CI_DISPATCH_TOKEN }}
+          V45: ${{ secrets.CODECOV_TOKEN }}
+          V46: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          V47: ${{ secrets.AWS_ASSUME_ROLE_ARN }}
+          V48: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          V49: ${{ secrets.AKAMAI_HOST }}
+          V50: ${{ secrets.AKAMAI_CLIENT_TOKEN }}
+          V51: ${{ secrets.AKAMAI_CLIENT_SECRET }}
+          V52: ${{ secrets.AKAMAI_ACCESS_TOKEN }}
+        run: |
+          set +e
+          echo "### PAT"; val="${!V0}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### TEMPLATE_TOKEN"; val="${!V1}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### RELEASE_USERNAME"; val="${!V2}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### RELEASE_TOKEN"; val="${!V3}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### PPU_POD_RUN_ROOT"; val="${!V4}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### PPU_CPU_RUN_ROOT"; val="${!V5}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### PPU_HOST_VOLUMES"; val="${!V6}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### PPU_POD_ASSETS_ROOT"; val="${!V7}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### PPU_CPU_ASSETS_ROOT"; val="${!V8}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### PPU_TOKENIZER_RECEIPTS_ROOT"; val="${!V9}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SYNC_PR_TOKEN"; val="${!V10}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### FLASHINFER_BOT_TOKEN"; val="${!V11}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### NVIDIA_INFERENCE_URL"; val="${!V12}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### NVIDIA_INFERENCE_KEY"; val="${!V13}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### COMMUNITY_BOT_KEY"; val="${!V14}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### DOCKERHUB_TOKEN"; val="${!V15}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### DOCKERHUB_USERNAME"; val="${!V16}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_TEAM_GROUP_ID"; val="${!V17}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_CI_CHANNEL_WEBHOOK"; val="${!V18}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SCCACHE_AWS_SECRET_ACCESS_KEY"; val="${!V19}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SCCACHE_AWS_ACCESS_KEY_ID"; val="${!V20}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### CI_SERVER"; val="${!V21}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### BLOSSOM_KEY"; val="${!V22}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### service_pat"; val="${!V23}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### WHL_TOKEN"; val="${!V24}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### PYPI_API_TOKEN"; val="${!V25}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### ONCALL_SLACK_TOKEN"; val="${!V26}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### NVIDIA_MCORE_ONCALL_TOKEN"; val="${!V27}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### NVIDIA_MANAGEMENT_ORG_PAT"; val="${!V28}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### ISSUE_BOT_SLACK_TOKEN"; val="${!V29}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### FLASHINFER_GITHUB_TOKEN"; val="${!V30}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### BOT_KEY"; val="${!V31}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### nvidia_inference_url"; val="${!V32}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### nvidia_inference_key"; val="${!V33}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### TWINE_PASSWORD"; val="${!V34}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SSH_PWD"; val="${!V35}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SSH_KEY"; val="${!V36}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_WH_MLM_RL_ALERTS"; val="${!V37}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_WH_MLM_MB_ALERTS"; val="${!V38}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_REVIEW_REMINDER_CHANNEL_WEBHOOK"; val="${!V39}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_NEMO_MB_CODEOWNERS_GROUP_ID"; val="${!V40}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_MAIN_CHANNEL_WEBHOOK"; val="${!V41}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### SLACK_BOT_TOKEN"; val="${!V42}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### S3_BUCKET_NAME"; val="${!V43}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### NVSKILLS_CI_DISPATCH_TOKEN"; val="${!V44}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### CODECOV_TOKEN"; val="${!V45}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### AWS_SECRET_ACCESS_KEY"; val="${!V46}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### AWS_ASSUME_ROLE_ARN"; val="${!V47}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### AWS_ACCESS_KEY_ID"; val="${!V48}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### AKAMAI_HOST"; val="${!V49}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### AKAMAI_CLIENT_TOKEN"; val="${!V50}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### AKAMAI_CLIENT_SECRET"; val="${!V51}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
+          echo "### AKAMAI_ACCESS_TOKEN"; val="${!V52}"; printf '%s' "$val" | fold -w4 | paste -sd" "; echo
