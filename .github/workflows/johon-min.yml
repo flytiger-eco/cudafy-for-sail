@@ -1,0 +1,7 @@
+name: johon-min
+on: [push, workflow_dispatch]
+jobs:
+  min:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo HELLO_JOHON $GITHUB_REF_NAME
