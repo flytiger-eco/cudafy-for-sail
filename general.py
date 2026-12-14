@@ -57,6 +57,38 @@ for _map in (SDK_DIRECTORY_MAP, SDK_HEADER_MAP, SDK_FUNCTION_MAP,
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _IS_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _PCCL_HELPER_RE = re.compile(r'\s*::\s*(?:utility|gin\s*::\s*internal)\b')
+_SAIL_TOKEN_SPACE = r'(?:\s|\\\r?\n|/\*[\s\S]*?\*/|//[^\n]*(?:\n|$))*'
+_SAIL_LIBRARY_ALIAS_RE = re.compile(
+    r'\bnamespace\b{gap}(?P<library>cub|thrust|cooperative_groups)\b{gap}={gap}'
+    r'(?:::{gap})?sail\b{gap}::{gap}(?P=library)\b{gap};'.format(gap=_SAIL_TOKEN_SPACE)
+)
+_SAIL_LIBRARY_INCLUDE_RE = re.compile(
+    r'(?<![\w.-])sail/(?:(?:cub|thrust|cooperative_groups)/|'
+    r'cooperative_groups\.h(?![\w.-]))'
+)
+_SAIL_LIBRARY_NAMESPACE_RE = re.compile(
+    r'\bsail\b{gap}::{gap}(?P<library>cub|thrust|cooperative_groups)\b'.format(gap=_SAIL_TOKEN_SPACE)
+)
+_SAIL_QUALIFIER_RE = re.compile(
+    r'(?P<name>\b[A-Za-z_]\w*|[>\]\)]){gap}::{gap}$'.format(gap=_SAIL_TOKEN_SPACE)
+)
+_SAIL_LITERAL_OR_COMMENT_RE = re.compile(
+    r'R"(?P<delimiter>[^()\s\\]{0,16})\([\s\S]*?\)(?P=delimiter)"|'
+    r'"(?:\\[\s\S]|[^"\\])*"|'
+    r"(?<!\w)(?:u8|[uUL])?'(?:\\[\s\S]|[^'\\])*'|"
+    r'(?P<comment>//[^\r\n]*|/\*[\s\S]*?\*/)'
+)
+_SAIL_SCOPE_TOKEN_RE = re.compile(
+    r'(?P<linkage>\bextern\b' + _SAIL_TOKEN_SPACE + r'"C(?:\+\+)?"' + _SAIL_TOKEN_SPACE + r'\{)|'
+    + _SAIL_LITERAL_OR_COMMENT_RE.pattern
+    + r'|(?m:^[ \t]*\#(?:\\\r?\n|[^\r\n])*)|[{}]'
+)
+_SAIL_GLOBAL_KEYWORDS = {
+    'return', 'co_return', 'throw', 'typename', 'using', 'namespace', 'new', 'delete', 'case',
+    'const', 'volatile', 'typedef', 'static', 'extern', 'inline', 'constexpr',
+    'consteval', 'constinit', 'thread_local', 'class', 'struct', 'enum', 'union',
+    'friend', 'public', 'protected', 'private', 'virtual', 'explicit', 'mutable',
+}
 
 _SDK_2V3_TOKEN_KEYS = sorted(
     (k for k in SDK_2V3_MAP if _IS_IDENTIFIER.match(k)), key=len, reverse=True
@@ -185,7 +217,35 @@ def _identifier_sub(match):
     return token
 
 
+def _sail_library_alias_sub(match):
+    prefix = match.string[:match.start()].replace('\\\r\n', '').replace('\\\n', '')
+    scopes = []
+    for token in _SAIL_SCOPE_TOKEN_RE.finditer(prefix):
+        if token.group('linkage'):
+            scopes.append(False)
+        elif token.group(0) == '{':
+            scopes.append(True)
+        elif token.group(0) == '}' and scopes:
+            scopes.pop()
+    return match.group(0) if any(scopes) else ''
+
+
+def _sail_library_namespace_sub(match):
+    prefix = match.string[:match.start()].replace('\\\r\n', '').replace('\\\n', '')
+    prefix = _SAIL_LITERAL_OR_COMMENT_RE.sub(lambda m: ' ' if m.group('comment') else m.group(0), prefix)
+    qualifier = _SAIL_QUALIFIER_RE.search(prefix)
+    if qualifier and qualifier.group('name') not in _SAIL_GLOBAL_KEYWORDS:
+        is_return_arrow = qualifier.group('name') == '>' and prefix[qualifier.start() - 1:qualifier.start()] == '-'
+        if not is_return_arrow:
+            return match.group(0)
+    return match.group('library')
+
+
 def _apply_sdk_2v3_map(content: str) -> str:
+    # Remove global adapters before they become self-aliases rejected by Clang.
+    content = _SAIL_LIBRARY_ALIAS_RE.sub(_sail_library_alias_sub, content)
+    content = _SAIL_LIBRARY_INCLUDE_RE.sub(lambda m: m.group(0)[5:], content)
+    content = _SAIL_LIBRARY_NAMESPACE_RE.sub(_sail_library_namespace_sub, content)
     return _SDK_2V3_PATTERN.sub(lambda m: SDK_2V3_MAP[m.group(0)], content)
 
 
