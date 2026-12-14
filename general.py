@@ -81,10 +81,18 @@ _SAIL_LITERAL_OR_COMMENT_RE = re.compile(
 _SAIL_SCOPE_TOKEN_RE = re.compile(
     r'(?P<linkage>\bextern\b' + _SAIL_TOKEN_SPACE + r'"C(?:\+\+)?"' + _SAIL_TOKEN_SPACE + r'\{)|'
     + _SAIL_LITERAL_OR_COMMENT_RE.pattern
-    + r'|(?m:^[ \t]*\#(?:\\\r?\n|[^\r\n])*)|[{}]'
+    + r'|(?P<directive>(?m:^[ \t]*\#(?:\\\r?\n|[^\r\n])*))|[{}]'
+)
+_SAIL_DEFINE_RE = re.compile(
+    r'[ \t]*#[ \t]*define[ \t]+[A-Za-z_]\w*(?:\([^\r\n)]*\))?[ \t]*'
+)
+_SAIL_CONDITIONAL_RE = re.compile(r'[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b')
+_SAIL_CPP_TOKEN_RE = re.compile(
+    _SAIL_LITERAL_OR_COMMENT_RE.pattern + r'|[A-Za-z_]\w*|\d+\w*|::|->|<=|>=|<<|>>|[^\s]'
 )
 _SAIL_GLOBAL_KEYWORDS = {
     'return', 'co_return', 'throw', 'typename', 'using', 'namespace', 'new', 'delete', 'case',
+    'operator', 'sizeof',
     'const', 'volatile', 'typedef', 'static', 'extern', 'inline', 'constexpr',
     'consteval', 'constinit', 'thread_local', 'class', 'struct', 'enum', 'union',
     'friend', 'public', 'protected', 'private', 'virtual', 'explicit', 'mutable',
@@ -217,26 +225,83 @@ def _identifier_sub(match):
     return token
 
 
+def _sail_reference_prefix(content, end):
+    prefix = content[:end].replace('\\\r\n', '').replace('\\\n', '')
+    return _SAIL_LITERAL_OR_COMMENT_RE.sub(
+        lambda m: ' ' if m.group('comment') else m.group(0), prefix)
+
+
+def _sail_macro_replacement_start(prefix):
+    definition = _SAIL_DEFINE_RE.match(prefix, prefix.rfind('\n') + 1)
+    return definition.end() if definition else None
+
+
 def _sail_library_alias_sub(match):
-    prefix = match.string[:match.start()].replace('\\\r\n', '').replace('\\\n', '')
-    scopes = []
+    prefix = _sail_reference_prefix(match.string, match.start())
+    if _sail_macro_replacement_start(prefix) is not None:
+        return match.group(0)
+    scopes = {()}
+    branches = []
     for token in _SAIL_SCOPE_TOKEN_RE.finditer(prefix):
-        if token.group('linkage'):
-            scopes.append(False)
-        elif token.group(0) == '{':
-            scopes.append(True)
-        elif token.group(0) == '}' and scopes:
-            scopes.pop()
-    return match.group(0) if any(scopes) else ''
+        if token.group('directive'):
+            conditional = _SAIL_CONDITIONAL_RE.match(token.group(0))
+            if not conditional:
+                continue
+            directive = conditional.group(1)
+            if directive in {'if', 'ifdef', 'ifndef'}:
+                branches.append([scopes.copy(), set(), False])
+            elif branches and directive in {'elif', 'else'}:
+                branches[-1][1].update(scopes)
+                scopes = branches[-1][0].copy()
+                branches[-1][2] |= directive == 'else'
+            elif branches and directive == 'endif':
+                entry, exits, has_else = branches.pop()
+                scopes.update(exits)
+                if not has_else:
+                    scopes.update(entry)
+        elif token.group('linkage') or token.group(0) == '{':
+            scopes = {scope + (not bool(token.group('linkage')),) for scope in scopes}
+        elif token.group(0) == '}':
+            scopes = {scope[:-1] for scope in scopes}
+    return match.group(0) if any(any(scope) for scope in scopes) else ''
+
+
+def _sail_template_qualifier(prefix):
+    tokens = [m.group(0) for m in _SAIL_CPP_TOKEN_RE.finditer(prefix)]
+    if not tokens or tokens[-1] not in {'>', '>>'}:
+        return False
+    depth = 0
+    brackets = []
+    for index in range(len(tokens) - 1, -1, -1):
+        token = tokens[index]
+        if token in {')', ']', '}'}:
+            brackets.append({')': '(', ']': '[', '}': '{'}[token])
+        elif brackets:
+            if token == brackets[-1]:
+                brackets.pop()
+        elif token in {'>', '>>'}:
+            depth += len(token)
+        elif token == '<':
+            depth -= 1
+            if depth == 0:
+                if (index > 0 and _IS_IDENTIFIER.match(tokens[index - 1]) is not None
+                        and tokens[index - 1] not in _SAIL_GLOBAL_KEYWORDS):
+                    return True
+                # A relational '<' can occur inside a non-type template argument.
+                depth = 1
+        elif token in {';', '{', '}'}:
+            break
+    return False
 
 
 def _sail_library_namespace_sub(match):
-    prefix = match.string[:match.start()].replace('\\\r\n', '').replace('\\\n', '')
-    prefix = _SAIL_LITERAL_OR_COMMENT_RE.sub(lambda m: ' ' if m.group('comment') else m.group(0), prefix)
+    prefix = _sail_reference_prefix(match.string, match.start())
+    replacement_start = _sail_macro_replacement_start(prefix)
+    if replacement_start is not None:
+        prefix = prefix[replacement_start:]
     qualifier = _SAIL_QUALIFIER_RE.search(prefix)
     if qualifier and qualifier.group('name') not in _SAIL_GLOBAL_KEYWORDS:
-        is_return_arrow = qualifier.group('name') == '>' and prefix[qualifier.start() - 1:qualifier.start()] == '-'
-        if not is_return_arrow:
+        if qualifier.group('name') != '>' or _sail_template_qualifier(prefix[:qualifier.start() + 1]):
             return match.group(0)
     return match.group('library')
 
