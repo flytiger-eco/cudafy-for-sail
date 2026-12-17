@@ -36,7 +36,7 @@ All supported repositories use the shared conversion engine:
    | `flash-attention` (2.7.2 / 2.7.4 / 2.8.2) | none -- fully covered by the general rules |
    | `xformers` (0.0.27) | none -- the `COMPATIBLE_ARCH` / `__COMPATIBLECC_VER_*` SAILify platform naming lives in the general map (`NON_SDK_SAILIFY_MAP`) |
    | `flashmla` | none -- fully covered by the general rules |
-   | `deepgemm` | none -- fully covered by the general rules |
+   | `deepgemm` | `deepgemm.py` preserves the SDK loader fallback for status 998 and links the compile-key test with cuBLAS |
    | `deepep` | `deepep.py` -- file-scoped setup.py, SDK lookup, JIT and FP4 adaptations |
    | `moonep` | `moonep.py` -- ltOki/PCCL native interfaces and JIT version checks |
 
@@ -120,8 +120,11 @@ python3 cudafy.py deepgemm /path/to/DeepGEMM
 python3 cudafy.py flashmla /path/to/FlashMLA
 ```
 
-Both commands use the general engine only, equivalent to
-`python3 cudafy.py general <path>`.
+FlashMLA uses the general rules. DeepGEMM keeps the DeepJIT hggc
+backend directory and namespace intact while converting SDK calls. Only DeepGEMM mode converts the DeepJIT
+environment key and test link flags. It preserves the module loader
+fallback for PPU status 998 and links the compile-key test extension with
+cuBLAS for `cublasGetStatusString`.
 
 ### DeepEP
 

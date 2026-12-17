@@ -9,10 +9,10 @@ Three ways to run a conversion:
       converted together with the tree, so no separate actlize step is needed.
 
   python3 cudafy.py <repo> [--version=X] <path>
-      actlize, flash-attention, xformers, deepgemm and flashmla are fully
+      actlize, flash-attention, xformers and flashmla are fully
       covered by the general rules (their per-repo scripts are gone); the
       command runs the general engine directly, keeping the historical CLI shape.
-      deepep and moonep add file-scoped source adaptations to the general rules.
+      deepgemm, deepep and moonep add file-scoped source adaptations to the general rules.
 
       An unknown <repo> name falls back to `general <path>`: the name is
       dropped and the path is converted with the general rules.
@@ -41,7 +41,7 @@ def _require_target(value, name: str) -> str:
 
 def _run_general(target: str, dry_run: bool, verbose: bool,
                  version: Optional[str] = None, label: str = "general",
-                 exclude=(), file_converter=None) -> int:
+                 exclude=(), file_converter=None, preserve_names=()) -> int:
     """Convert a path with the general engine (SDK map + compile chain)."""
     from general import convert_path
 
@@ -59,7 +59,7 @@ def _run_general(target: str, dry_run: bool, verbose: bool,
 
     scanned, changed, renamed, _ = convert_path(
         target, dry_run=dry_run, verbose=verbose,
-        exclude=exclude, file_converter=file_converter)
+        exclude=exclude, file_converter=file_converter, preserve_names=preserve_names)
     print(f"  Files scanned: {scanned}")
     print(f"  Files changed: {changed}")
     print(f"  Renames:       {renamed}")
@@ -83,8 +83,11 @@ def run_actlize(args: argparse.Namespace) -> int:
 
 
 def run_deepgemm(args: argparse.Namespace) -> int:
+    from deepgemm import HGGC_BACKEND, convert_source
+
     target = _require_target(args.target, "target DeepGEMM directory")
-    return _run_general(target, args.dry_run, args.verbose, label="deepgemm")
+    return _run_general(target, args.dry_run, args.verbose, label="deepgemm",
+                        file_converter=convert_source, preserve_names=(HGGC_BACKEND,))
 
 
 def run_deepep(args: argparse.Namespace) -> int:
@@ -181,7 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
     flash_attention.set_defaults(func=run_flash_attention)
 
     deepgemm = subparsers.add_parser(
-        "deepgemm", help="Convert a DeepGEMM repository (general rules only)")
+        "deepgemm", help="Convert a DeepGEMM repository (general rules + DeepJIT adaptations)")
     add_common_repo_args(deepgemm)
     deepgemm.set_defaults(func=run_deepgemm)
 
