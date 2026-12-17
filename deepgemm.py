@@ -15,7 +15,7 @@ def convert_source(relative, original):
     text = text.replace('deep_jit::HGGC', 'deep_jit::__DJ_HGGC__').replace('deep_jit::hggc', 'deep_jit::__dj_hggc__')
     if relative.startswith(HGGC_BACKEND + '/'):
         text = re.sub(r'\bhggc(?=::| \{)', '__dj_hggc__', text)
-        text = re.sub(r'\bHGGC(?= \{|\()', '__DJ_HGGC__', text)
+        text = re.sub(r'\bHGGC\b', '__DJ_HGGC__', text)
     text = convert_text(text).replace('__dj_hggc__', 'hggc').replace('__DJ_HGGC__', 'HGGC')
     # DeepJIT prepends the environment prefix at runtime.
     if relative.startswith('third-party/deep_jit/'):

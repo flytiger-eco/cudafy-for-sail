@@ -28,6 +28,17 @@ class DeepGemmConversion(unittest.TestCase):
             self.assertEqual(convert_source(path, original), 'static_cast<int>(status) == 998')
         self.assertEqual(convert_source('other.hpp', original), convert_text(original))
 
+    def test_unqualified_hggc_type(self):
+        path = HGGC_BACKEND + '/backend.hpp'
+        declarations = ('struct HGGC;\n'
+                        'struct HGGC { static HGGC* instance(); };\n'
+                        'void use(const HGGC& backend);\n')
+        source = declarations + 'int version = HGGC_VERSION;'
+        converted = convert_source(path, source)
+        self.assertEqual(converted, declarations + 'int version = CUDA_VERSION;')
+        self.assertEqual(convert_source(path, converted), converted)
+        self.assertEqual(convert_source('other.hpp', source), convert_text(source))
+
     def test_backend_name_and_idempotence(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
