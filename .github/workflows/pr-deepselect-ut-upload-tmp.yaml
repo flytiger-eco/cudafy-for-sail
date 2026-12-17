@@ -1,0 +1,424 @@
+name: DeepSelect CUDAFY temporary wheel upload
+
+# Convert with cudafy, build the wheel, run the README correctness tests, then
+# publish it to a temporary directory. Publishing is gated on the tests.
+# fast: compile only. The tests and their summary are skipped and the staged
+# wheel is published as is.
+# DeepSelect source defaults to the latest main; target_ref selects a PR URL,
+# a branch name or a commit id instead.
+on:
+  schedule:
+    - cron: '0 13 * * *'  # Daily at 21:00 Asia/Shanghai (UTC+8)
+  workflow_call:
+    inputs:
+      matrix:
+        description: Board matrix as a JSON array
+        required: false
+        type: string
+        default: '["OAM-810E"]'
+      target_ref:
+        description: DeepSelect-for-sail PR URL, branch name or commit id. Empty uses the latest main.
+        required: false
+        type: string
+        default: ''
+      sail_image:
+        description: Container image for the build/test pod. Empty uses the default image pinned in env.
+        required: false
+        type: string
+        default: ''
+      fast:
+        description: 'Compile only: skip the tests and their summary, keep the staged wheel.'
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      RELEASE_USERNAME:
+        required: true
+      RELEASE_TOKEN:
+        required: true
+      TEMPLATE_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      matrix:
+        description: Board matrix as a JSON array
+        required: false
+        type: string
+        default: '["OAM-810E"]'
+      target_ref:
+        description: DeepSelect-for-sail PR URL, branch name or commit id. Empty uses the latest main.
+        required: false
+        type: string
+        default: ''
+      sail_image:
+        description: Container image for the build/test pod. Empty uses the default image pinned in env.
+        required: false
+        type: string
+        default: ''
+      fast:
+        description: 'Compile only: skip the tests and their summary, keep the staged wheel.'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Runs for different targets must not cancel each other.
+concurrency:
+  group: cudafy-deepselect-upload-tmp-${{ inputs.target_ref || 'main' }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Schedule runs carry no inputs, so the pinned default below still applies.
+  SAIL_IMAGE: ${{ inputs.sail_image || 'pkg.flytiger-eco.com/docker_release/pytorch:sdk2.2.1-2.13.0-ubuntu24.04-cuda13.0-py312-20261103' }}
+
+jobs:
+  build-test:
+    name: test (${{ matrix.runner }})
+    runs-on: k8s-runner-group-cpu-flytiger
+    container:
+      image: ghcr.io/actions/actions-runner:latest
+    timeout-minutes: 360
+    outputs:
+      source_artifact_name: deepselect-source-${{ github.run_id }}-${{ github.run_attempt }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJson(inputs.matrix || '["OAM-810E"]') }}
+    # Cancel per leg; the workflow-level group cannot distinguish matrix legs.
+    concurrency:
+      group: cudafy-deepselect-upload-tmp-${{ matrix.runner }}-${{ inputs.target_ref || 'main' }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout cudafy
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve DeepSelect target
+        id: target
+        shell: bash
+        env:
+          # Passed through env so the raw input never lands in the script text.
+          TARGET_REF_INPUT: ${{ inputs.target_ref }}
+        run: |
+          set -euo pipefail
+          # Accepted forms: PR URL / branch name / commit id. Bare PR numbers
+          # are rejected because they read like commit ids.
+          raw="${TARGET_REF_INPUT//[[:space:]]/}"
+          kind=default
+          ref=main
+          if [[ -n "$raw" ]]; then
+            # Drop a pasted ?query/#fragment before validating.
+            raw="${raw%%[?#]*}"
+            # Reject anything that is not a plausible ref (also guards the later
+            # interpolation of these outputs into the pod command).
+            if [[ ! "$raw" =~ ^[A-Za-z0-9][A-Za-z0-9._/@:+-]*$ ]]; then
+              echo "::error::Unsupported target_ref '$TARGET_REF_INPUT': expected a PR URL, branch name or commit id"
+              exit 1
+            fi
+            case "$raw" in
+              *'/pull/'*)
+                # PR URL: keep only the number, dropping /files and any suffix.
+                num="${raw#*/pull/}"
+                num="${num%%[!0-9]*}"
+                [[ "$num" =~ ^[0-9]+$ ]] || { echo "::error::Cannot read a PR number from '$raw'"; exit 1; }
+                kind=pr
+                ref="$num"
+                ;;
+              *)
+                if [[ "$raw" =~ ^[0-9]+$ ]] && [[ ${#raw} -ne 40 ]]; then
+                  echo "::error::Bare PR numbers are not supported: pass the PR URL, a branch name or a commit id (got '$raw')"
+                  exit 1
+                fi
+                # Branch name or commit id: decided later against the cloned repo.
+                kind=ref
+                ref="$raw"
+                ;;
+            esac
+          fi
+          case "$kind" in
+            default) display='main (latest)' ;;
+            pr) display="PR #$ref" ;;
+            *) display="$ref" ;;
+          esac
+          {
+            echo "kind=$kind"
+            echo "ref=$ref"
+            echo "display=$display"
+          } >> "$GITHUB_OUTPUT"
+          echo "DeepSelect target: $display"
+
+      - name: Convert, build and test DeepSelect
+        id: ppu-test
+        uses: flytiger-eco/shared-workflows/cluster-task@main
+        with:
+          image: ${{ env.SAIL_IMAGE }}
+          nnodes: 0
+          nproc_per_node: 1
+          node_selector: board-type=${{ matrix.runner }}
+          namespace: ppu-sched
+          timeout_minutes: 360
+          command: |
+            set -ex
+            unset PIP_INDEX_URL
+            # The image rewrites github.com to an unreachable gerrit mirror.
+            for key in $(git config --global --name-only --get-regexp '^url\.'); do
+              git config --global --unset-all "$key"
+            done
+            git config --global --add safe.directory '*'
+
+            CUDAFY_ROOT=/workspace/source
+            TARGET_ROOT=/workspace/target
+            CI_SCRIPTS=/workspace/ci-scripts
+            # Older commits carry the actlize submodule, whose headers join the build.
+            git clone --recurse-submodules -b main https://github.com/t-head/DeepSelect-for-sail.git "$TARGET_ROOT"
+            # Default target is the latest main (just cloned). Any other target is
+            # checked out on top of it, before the conversion runs.
+            TARGET_KIND='${{ steps.target.outputs.kind }}'
+            TARGET_REF='${{ steps.target.outputs.ref }}'
+            if [[ "$TARGET_KIND" != default ]]; then
+              cd "$TARGET_ROOT"
+              if [[ "$TARGET_KIND" == pr ]]; then
+                # PR head from any fork, matching what the PR's own checks build.
+                git fetch --no-tags origin \
+                  "+refs/pull/${TARGET_REF}/head:refs/remotes/origin/pr/${TARGET_REF}"
+                TARGET_COMMIT="$(git rev-parse --verify "refs/remotes/origin/pr/${TARGET_REF}^{commit}")"
+              elif git rev-parse --verify --quiet "refs/remotes/origin/${TARGET_REF}^{commit}" > /dev/null; then
+                TARGET_COMMIT="$(git rev-parse --verify "refs/remotes/origin/${TARGET_REF}^{commit}")"
+              else
+                # Not a branch tip: treat it as a commit id, from the clone or fetched directly.
+                TARGET_COMMIT="$(git rev-parse --verify --quiet "${TARGET_REF}^{commit}")" || {
+                  git fetch --no-tags origin "$TARGET_REF"
+                  TARGET_COMMIT="$(git rev-parse --verify "FETCH_HEAD^{commit}")"
+                }
+              fi
+              git checkout --detach "$TARGET_COMMIT"
+              # Submodules must follow the checked-out tree, not main.
+              git submodule sync --recursive
+              git submodule update --init --recursive
+              echo "DeepSelect target resolved: ${TARGET_KIND} ${TARGET_REF} -> ${TARGET_COMMIT}"
+            fi
+
+            # Record the actual source before conversion, using the matrix leg that uploads the wheel.
+            SOURCE_COMMIT="$(git -C "$TARGET_ROOT" rev-parse HEAD)"
+            SOURCE_BRANCH="$(git -C "$TARGET_ROOT" symbolic-ref --quiet --short HEAD || true)"
+            if [[ "$TARGET_KIND" == ref ]] && [[ "$(git -C "$TARGET_ROOT" rev-parse --verify --quiet "refs/remotes/origin/${TARGET_REF}^{commit}" || true)" == "$SOURCE_COMMIT" ]]; then
+              SOURCE_BRANCH="$TARGET_REF"
+            fi
+            SOURCE_METADATA_DIR="/mnt/wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}"
+            mkdir -p "$SOURCE_METADATA_DIR"
+            {
+              printf 'commit=%s\n' "$SOURCE_COMMIT"
+              printf 'branch=%s\n' "$SOURCE_BRANCH"
+              printf 'tag=%s\n' "$(git -C "$TARGET_ROOT" tag --points-at HEAD | paste -sd ',' -)"
+              printf 'extra_info=cudafy=%s@%s;image=%s;build_tool=pip-wheel\n' \
+                '${{ github.repository }}' "$(git -C "$CUDAFY_ROOT" rev-parse HEAD)" "$SAIL_IMAGE"
+            } > "$SOURCE_METADATA_DIR/source-metadata.txt"
+
+            # Summary/env-info helpers come from this repository.
+            mkdir -p "$CI_SCRIPTS"
+            cp -a "$CUDAFY_ROOT/.github/workflows/scripts/display-test-summary.py" \
+                  "$CUDAFY_ROOT/.github/workflows/scripts/generate-env-info.py" \
+              "$CI_SCRIPTS/"
+
+            # Repo-level conversion also covers any bundled actlize copy.
+            python3 "$CUDAFY_ROOT/cudafy.py" general "$TARGET_ROOT"
+            cd "$TARGET_ROOT"
+
+            # Build and install follow the README.
+            export PPU_SDK=/usr/local/PPU_SDK
+            source "$PPU_SDK/envsetup.sh"
+
+            # The image ships an incompatible setuptools/packaging pair; pin like the other modules.
+            pip install 'setuptools==69.5.1' 'packaging==24.2' 'wheel==0.45.1'
+
+            LOG_FILE=build.log
+            ERROR_LOG=error.log
+            set +e
+            MAX_JOBS=4 python3 -m pip wheel --no-deps --no-build-isolation . -w dist > "$LOG_FILE" 2> "$ERROR_LOG"
+            BUILD_EXIT_CODE=$?
+            set -e
+            if [[ "$BUILD_EXIT_CODE" -ne 0 ]]; then
+              cat "$ERROR_LOG"
+              tail -n 1000 "$LOG_FILE"
+              exit "$BUILD_EXIT_CODE"
+            fi
+            tail -n 200 "$LOG_FILE"
+            # Stage on NAS before testing so a failed suite still has a wheel to upload.
+            NAS_RESULT_DIR="/mnt/wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}"
+            mkdir -p "$NAS_RESULT_DIR/wheels"
+            cp ./dist/*.whl "$NAS_RESULT_DIR/wheels/"
+            # Fast mode: the wheel is already staged, so stop before installing and testing.
+            if [[ '${{ inputs.fast }}' == 'true' ]]; then
+              echo "Fast mode: skipping the tests"
+              exit 0
+            fi
+            python3 -m pip install --force-reinstall --no-deps ./dist/deep_select-*.whl
+
+            # The tests are plain scripts, so the JUnit report is written here from their exit codes.
+            set +e
+            python3 - <<'PYEOF'
+            import subprocess
+            import sys
+            import time
+            import xml.etree.ElementTree as ET
+
+            TESTS = [
+                ("test_paged", ["tests/test_paged.py"]),
+                ("test_ppu_bf16", ["tests/test_ppu.py"]),
+                ("test_ppu_fp32", ["tests/test_ppu.py", "--dtype", "fp32"]),
+                ("test_ppu_bf16_stream", ["tests/test_ppu.py", "--stream-only"]),
+                ("test_ppu_fp32_stream", ["tests/test_ppu.py", "--dtype", "fp32", "--stream-only"]),
+                ("test_topk_fp16", ["tests/test_topk_fp16.py"]),
+            ]
+
+            suite = ET.Element("testsuite", name="deepselect", failures="0", errors="0", skipped="0", time="0")
+            failed = 0
+            for name, command in TESTS:
+                case = ET.SubElement(suite, "testcase", classname="deepselect", name=name, time="0")
+                start = time.time()
+                # Run each script with the interpreter the wheel was installed into.
+                proc = subprocess.run([sys.executable] + command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                case.set("time", str(round(time.time() - start, 3)))
+                output = proc.stdout or ""
+                print(f"===== {name} exit={proc.returncode} =====", flush=True)
+                print(output, flush=True)
+                if proc.returncode != 0:
+                    failed += 1
+                    ET.SubElement(case, "failure", message=f"exit code {proc.returncode}")
+                    ET.SubElement(case, "system-err").text = output[-4000:]
+            suite.set("tests", str(len(TESTS)))
+            suite.set("failures", str(failed))
+            ET.ElementTree(suite).write("test-results.xml", encoding="unicode", xml_declaration=True)
+            sys.exit(1 if failed else 0)
+            PYEOF
+            TEST_EXIT_CODE=$?
+            set -e
+            python3 "$CI_SCRIPTS/generate-env-info.py" \
+              --docker-image '${{ env.SAIL_IMAGE }}' \
+              --output env_info.json
+            cp test-results.xml "$NAS_RESULT_DIR/" 2>/dev/null || true
+            cp env_info.json "$NAS_RESULT_DIR/" 2>/dev/null || true
+            cp "$CI_SCRIPTS/display-test-summary.py" "$NAS_RESULT_DIR/"
+            # A failed test must fail the job so publishing is skipped.
+            exit "$TEST_EXIT_CODE"
+          cleanup_policy: on_success
+
+      - name: Upload build source metadata
+        if: ${{ strategy.job-index == 0 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepselect-source-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}/source-metadata.txt
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload wheel artifact (${{ matrix.runner }})
+        # Only the first leg uploads: wheels are board independent. !cancelled()
+        # keeps the artifact available even when the test phase failed.
+        if: ${{ !cancelled() && strategy.job-index == 0 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepselect-wheel-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.runner }}
+          path: /wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}/wheels/*.whl
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+      - name: Test summary (${{ matrix.runner }})
+        # Fast mode produces no JUnit report, so the summary must not run.
+        if: ${{ always() && !inputs.fast }}
+        shell: bash
+        env:
+          TARGET_DISPLAY: ${{ steps.target.outputs.display }}
+        run: |
+          NAS_RESULT_DIR="/wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}"
+          XML_FILE="$NAS_RESULT_DIR/test-results.xml"
+          ENV_FILE="$NAS_RESULT_DIR/env_info.json"
+          echo '## DeepSelect results (${{ matrix.runner }})' >> "$GITHUB_STEP_SUMMARY"
+          echo "Target: $TARGET_DISPLAY" >> "$GITHUB_STEP_SUMMARY"
+          if [[ ! -f "$XML_FILE" ]]; then
+            echo "JUnit report not found: $XML_FILE" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 "$NAS_RESULT_DIR/display-test-summary.py" \
+            "$XML_FILE" --env-info "$ENV_FILE"
+
+  merge:
+    name: Merge board wheel artifacts
+    needs: build-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      artifact_name: ${{ steps.artifact-name.outputs.artifact_name }}
+      repo: ${{ steps.source.outputs.repo }}
+      commit: ${{ steps.source.outputs.commit }}
+      branch: ${{ steps.source.outputs.branch }}
+      tag: ${{ steps.source.outputs.tag }}
+      extra_info: ${{ steps.source.outputs.extra_info }}
+    steps:
+      - name: Download build source metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-test.outputs.source_artifact_name }}
+          path: ${{ runner.temp }}/wheel-source
+
+      - name: Export build source parameters
+        id: source
+        shell: bash
+        env:
+          SOURCE_METADATA: ${{ runner.temp }}/wheel-source/source-metadata.txt
+        run: |
+          set -euo pipefail
+          grep -Eq '^commit=[0-9a-f]{40}$' "$SOURCE_METADATA"
+          cat "$SOURCE_METADATA" >> "$GITHUB_OUTPUT"
+
+      - name: Set merged artifact name
+        id: artifact-name
+        shell: bash
+        run: echo 'artifact_name=deepselect-wheels-${{ github.run_id }}-${{ github.run_attempt }}' >> "$GITHUB_OUTPUT"
+
+      - name: Merge wheel artifacts
+        uses: actions/upload-artifact/merge@v4
+        with:
+          name: ${{ steps.artifact-name.outputs.artifact_name }}
+          pattern: deepselect-wheel-${{ github.run_id }}-${{ github.run_attempt }}-*
+          compression-level: 0
+          delete-merged: false
+
+  push:
+    name: Call temporary wheel upload template
+    needs: merge
+    uses: flytiger-eco/shared-workflows/.github/workflows/push-tmp-wheel.yml@main
+    with:
+      # run_attempt moves when only the publishing job is rerun.
+      artifact_name: ${{ needs.merge.outputs.artifact_name }}
+      repo: ${{ needs.merge.outputs.repo }}
+      commit: ${{ needs.merge.outputs.commit }}
+      branch: ${{ needs.merge.outputs.branch }}
+      tag: ${{ needs.merge.outputs.tag }}
+      extra_info: ${{ needs.merge.outputs.extra_info }}
+      template_repository: flytiger-eco/shared-workflows
+      template_ref: main
+    secrets:
+      release_username: ${{ secrets.RELEASE_USERNAME }}
+      release_token: ${{ secrets.RELEASE_TOKEN }}
+      # Read-only token; also enable cross-repo access in the template repo.
+      template_token: ${{ secrets.TEMPLATE_TOKEN }}
+
+  result:
+    name: Show batch directory URL
+    needs: push
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write to logs and job summary
+        shell: bash
+        env:
+          UPLOAD_URL: ${{ needs.push.outputs.upload_url }}
+        run: |
+          set -euo pipefail
+          printf 'Batch directory: %s\n' "$UPLOAD_URL" | tee -a "$GITHUB_STEP_SUMMARY"

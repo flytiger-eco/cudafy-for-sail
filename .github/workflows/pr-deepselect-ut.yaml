@@ -1,0 +1,179 @@
+name: DeepSelect CUDA compatibility UT
+
+# Convert the latest DeepSelect-for-sail main with cudafy, build the wheel,
+# then run the correctness tests listed in its README.
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        description: Board matrix as a JSON array
+        required: false
+        type: string
+        default: '["OAM-810E"]'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cudafy-deepselect-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  SAIL_IMAGE: pkg.flytiger-eco.com/docker_release/pytorch:sdk2.2.1-2.13.0-ubuntu24.04-cuda13.0-py312-20261103
+
+jobs:
+  build-test:
+    name: test (${{ matrix.runner }})
+    runs-on: k8s-runner-group-cpu-flytiger
+    container:
+      image: ghcr.io/actions/actions-runner:latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJson(inputs.matrix || '["OAM-810E"]') }}
+    # Job-level group isolates the runner matrix legs (workflow-level concurrency
+    # cancels the whole run and cannot distinguish individual legs).
+    concurrency:
+      group: cudafy-deepselect-${{ matrix.runner }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout cudafy
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Convert, build and test DeepSelect
+        id: ppu-test
+        uses: flytiger-eco/shared-workflows/cluster-task@main
+        with:
+          image: ${{ env.SAIL_IMAGE }}
+          nnodes: 0
+          nproc_per_node: 1
+          node_selector: board-type=${{ matrix.runner }}
+          namespace: ppu-sched
+          timeout_minutes: 360
+          command: |
+            set -ex
+            unset PIP_INDEX_URL
+            # The image rewrites github.com to an unreachable gerrit mirror.
+            for key in $(git config --global --name-only --get-regexp '^url\.'); do
+              git config --global --unset-all "$key"
+            done
+            git config --global --add safe.directory '*'
+
+            CUDAFY_ROOT=/workspace/source
+            TARGET_ROOT=/workspace/target
+            CI_SCRIPTS=/workspace/ci-scripts
+            # Older commits carry the actlize submodule, whose headers join the build.
+            git clone --recurse-submodules -b main https://github.com/t-head/DeepSelect-for-sail.git "$TARGET_ROOT"
+
+            # Summary/env-info helpers come from this repository.
+            mkdir -p "$CI_SCRIPTS"
+            cp -a "$CUDAFY_ROOT/.github/workflows/scripts/display-test-summary.py" \
+                  "$CUDAFY_ROOT/.github/workflows/scripts/generate-env-info.py" \
+              "$CI_SCRIPTS/"
+
+            # Repo-level conversion also covers any bundled actlize copy.
+            python3 "$CUDAFY_ROOT/cudafy.py" general "$TARGET_ROOT"
+            cd "$TARGET_ROOT"
+
+            # Build and install follow the README.
+            export PPU_SDK=/usr/local/PPU_SDK
+            source "$PPU_SDK/envsetup.sh"
+
+            # The image ships an incompatible setuptools/packaging pair; pin like the other modules.
+            pip install 'setuptools==69.5.1' 'packaging==24.2' 'wheel==0.45.1'
+
+            LOG_FILE=build.log
+            ERROR_LOG=error.log
+            set +e
+            MAX_JOBS=4 python3 -m pip wheel --no-deps --no-build-isolation . -w dist > "$LOG_FILE" 2> "$ERROR_LOG"
+            BUILD_EXIT_CODE=$?
+            set -e
+            if [[ "$BUILD_EXIT_CODE" -ne 0 ]]; then
+              cat "$ERROR_LOG"
+              tail -n 1000 "$LOG_FILE"
+              exit "$BUILD_EXIT_CODE"
+            fi
+            tail -n 200 "$LOG_FILE"
+            NAS_RESULT_DIR="/mnt/wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}"
+            mkdir -p "$NAS_RESULT_DIR/wheels"
+            cp ./dist/*.whl "$NAS_RESULT_DIR/wheels/"
+            python3 -m pip install --force-reinstall --no-deps ./dist/deep_select-*.whl
+
+            # The tests are plain scripts, so the JUnit report is written here from their exit codes.
+            set +e
+            python3 - <<'PYEOF'
+            import subprocess
+            import sys
+            import time
+            import xml.etree.ElementTree as ET
+
+            TESTS = [
+                ("test_paged", ["tests/test_paged.py"]),
+                ("test_ppu_bf16", ["tests/test_ppu.py"]),
+                ("test_ppu_fp32", ["tests/test_ppu.py", "--dtype", "fp32"]),
+                ("test_ppu_bf16_stream", ["tests/test_ppu.py", "--stream-only"]),
+                ("test_ppu_fp32_stream", ["tests/test_ppu.py", "--dtype", "fp32", "--stream-only"]),
+                ("test_topk_fp16", ["tests/test_topk_fp16.py"]),
+            ]
+
+            suite = ET.Element("testsuite", name="deepselect", failures="0", errors="0", skipped="0", time="0")
+            failed = 0
+            for name, command in TESTS:
+                case = ET.SubElement(suite, "testcase", classname="deepselect", name=name, time="0")
+                start = time.time()
+                # Run each script with the interpreter the wheel was installed into.
+                proc = subprocess.run([sys.executable] + command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                case.set("time", str(round(time.time() - start, 3)))
+                output = proc.stdout or ""
+                print(f"===== {name} exit={proc.returncode} =====", flush=True)
+                print(output, flush=True)
+                if proc.returncode != 0:
+                    failed += 1
+                    ET.SubElement(case, "failure", message=f"exit code {proc.returncode}")
+                    ET.SubElement(case, "system-err").text = output[-4000:]
+            suite.set("tests", str(len(TESTS)))
+            suite.set("failures", str(failed))
+            ET.ElementTree(suite).write("test-results.xml", encoding="unicode", xml_declaration=True)
+            sys.exit(1 if failed else 0)
+            PYEOF
+            TEST_EXIT_CODE=$?
+            set -e
+            python3 "$CI_SCRIPTS/generate-env-info.py" \
+              --docker-image '${{ env.SAIL_IMAGE }}' \
+              --output env_info.json
+            cp test-results.xml "$NAS_RESULT_DIR/" 2>/dev/null || true
+            cp env_info.json "$NAS_RESULT_DIR/" 2>/dev/null || true
+            cp "$CI_SCRIPTS/display-test-summary.py" "$NAS_RESULT_DIR/"
+            exit "$TEST_EXIT_CODE"
+          cleanup_policy: on_success
+
+      - name: Upload wheel artifact (${{ matrix.runner }})
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepselect-checkin-wheel-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.runner }}
+          path: /wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}/wheels/*.whl
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          overwrite: true
+
+      - name: Test summary (${{ matrix.runner }})
+        if: always()
+        shell: bash
+        run: |
+          NAS_RESULT_DIR="/wl_nas/devops/cudafy-ci/deepselect/${{ github.run_id }}/${{ github.run_attempt }}/${{ matrix.runner }}"
+          XML_FILE="$NAS_RESULT_DIR/test-results.xml"
+          ENV_FILE="$NAS_RESULT_DIR/env_info.json"
+          echo '## DeepSelect results (${{ matrix.runner }})' >> "$GITHUB_STEP_SUMMARY"
+          if [[ ! -f "$XML_FILE" ]]; then
+            echo "JUnit report not found: $XML_FILE" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 "$NAS_RESULT_DIR/display-test-summary.py" \
+            "$XML_FILE" --env-info "$ENV_FILE"
