@@ -436,7 +436,7 @@ def _extra_roots(root: str):
 
 
 def convert_path(target: str, dry_run: bool = False, verbose: bool = False,
-                 exclude=(), file_converter=None):
+                 exclude=(), file_converter=None, preserve_names=()):
     """Convert a file or a whole directory tree.
 
     Content conversion runs first; afterwards, files and directories whose
@@ -459,7 +459,7 @@ def convert_path(target: str, dry_run: bool = False, verbose: bool = False,
                 if verbose:
                     print(f"  [general] {os.path.relpath(filepath, target)}")
 
-    renames = rename_path(target, dry_run=dry_run, verbose=verbose, exclude=exclude)
+    renames = rename_path(target, dry_run=dry_run, verbose=verbose, exclude=(*exclude, *preserve_names))
     return scanned, len(changed_paths), len(renames), changed_paths
 
 
