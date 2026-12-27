@@ -107,6 +107,8 @@ _SAIL_GLOBAL_KEYWORDS = {
     'const', 'volatile', 'typedef', 'static', 'extern', 'inline', 'constexpr',
     'consteval', 'constinit', 'thread_local', 'class', 'struct', 'enum', 'union',
     'friend', 'public', 'protected', 'private', 'virtual', 'explicit', 'mutable',
+    '__host__', '__device__', '__global__', '__shared__', '__constant__', '__managed__',
+    '__forceinline__', '__noinline__',
 }
 
 _SDK_2V3_TOKEN_KEYS = sorted(
@@ -305,15 +307,39 @@ def _sail_template_qualifier(prefix):
     return False
 
 
+def _ends_with_declaration_attribute(prefix, closing):
+    tokens = [m.group(0) for m in _SAIL_CPP_TOKEN_RE.finditer(prefix)]
+    opening = '(' if closing == ')' else '['
+    depth = 0
+    for index in range(len(tokens) - 1, -1, -1):
+        token = tokens[index]
+        if token == closing:
+            depth += 1
+        elif token == opening:
+            depth -= 1
+            if depth == 0:
+                if closing == ')':
+                    return index > 0 and tokens[index - 1] in {'alignas', '__attribute__'}
+                return tokens[index:index + 2] == ['[', '['] and tokens[-2:] == [']', ']']
+    return False
+
+
 def _has_nested_namespace_qualifier(match):
     prefix = _sail_reference_prefix(match.string, match.start())
     replacement_start = _sail_macro_replacement_start(prefix)
     if replacement_start is not None:
         prefix = prefix[replacement_start:]
     qualifier = _SAIL_QUALIFIER_RE.search(prefix)
-    if not qualifier or qualifier.group('name') in _SAIL_GLOBAL_KEYWORDS:
+    if not qualifier:
         return False
-    return qualifier.group('name') != '>' or _sail_template_qualifier(prefix[:qualifier.start() + 1])
+    name = qualifier.group('name')
+    if name in _SAIL_GLOBAL_KEYWORDS:
+        return False
+    if name == '>':
+        return _sail_template_qualifier(prefix[:qualifier.start() + 1])
+    if name in {')', ']'}:
+        return not _ends_with_declaration_attribute(prefix[:qualifier.start() + 1], name)
+    return True
 
 
 def _sail_library_namespace_sub(match):

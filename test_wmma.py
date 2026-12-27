@@ -39,9 +39,36 @@ __device__ void project(B& b, C& c, const BF* in, float* out) {
             'using A = ::nvcuda::wmma /* layout */ :: row_major;',
         )
 
+    def test_converts_global_fragment_after_declaration_modifiers(self):
+        fragment = '::awmma::fragment<awmma::matrix_b, 16, 16, 16, BF, awmma::col_major>'
+        expected = ('::nvcuda::wmma::fragment<nvcuda::wmma::matrix_b, 16, 16, 16, BF, '
+                    'nvcuda::wmma::col_major>')
+        for specifier, declarator in (
+            ('alignas(16)', 'b;'),
+            ('alignas((16))', 'b;'),
+            ('__device__', 'b;'),
+            ('__device__ __host__', 'make_fragment();'),
+            ('[[maybe_unused]]', 'b;'),
+            ('[[gnu::aligned(16)]]', 'b;'),
+            ('__attribute__((aligned(16)))', 'b;'),
+        ):
+            with self.subTest(specifier=specifier):
+                self.assertEqual(
+                    convert_text(f'{specifier} {fragment} {declarator}'),
+                    f'{specifier} {expected} {declarator}',
+                )
+
+    def test_converts_global_sail_reference_after_alignment_specifier(self):
+        self.assertEqual(
+            convert_text('alignas(16) ::sail::cub::BlockReduce<int, 32> reduction;'),
+            'alignas(16) ::cub::BlockReduce<int, 32> reduction;',
+        )
+
     def test_leaves_extensions_other_namespaces_and_non_code_unchanged(self):
         source = '''using Options = awmma::matrix_load_params;
 using Tile = other:: /* namespace */ awmma::fragment;
+using Deduced = decltype(owner)::awmma::fragment;
+using Templated = Traits<T>::awmma::fragment;
 using Alias = my_awmma::fragment;
 const char* label = "awmma::fragment";
 // awmma::mma_sync
