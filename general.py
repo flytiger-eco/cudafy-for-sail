@@ -78,11 +78,16 @@ _SAIL_LITERAL_OR_COMMENT_RE = re.compile(
     r"(?<!\w)(?:u8|[uUL])?'(?:\\[\s\S]|[^'\\])*'|"
     r'(?P<comment>//[^\r\n]*|/\*[\s\S]*?\*/)'
 )
+_CUDA_WMMA_MEMBERS = (
+    'fragment', 'matrix_a', 'matrix_b', 'accumulator', 'row_major', 'col_major',
+    'mem_row_major', 'mem_col_major', 'layout_t', 'fill_fragment',
+    'load_matrix_sync', 'mma_sync', 'store_matrix_sync',
+)
 _AWMMA_REFERENCE_RE = re.compile(
     _SAIL_LITERAL_OR_COMMENT_RE.pattern
-    + (r'|\bawmma\b(?P<awmma_suffix>{gap}::{gap}(?:fragment|matrix_[ab]|accumulator|'
-       r'row_major|col_major|mem_row_major|mem_col_major|layout_t|fill_fragment|'
-       r'load_matrix_sync|mma_sync|store_matrix_sync)\b)').format(gap=_SAIL_TOKEN_SPACE)
+    + r'|\bawmma\b(?P<awmma_suffix>{gap}::{gap}(?:{members})\b)'.format(
+        gap=_SAIL_TOKEN_SPACE, members='|'.join(map(re.escape, _CUDA_WMMA_MEMBERS)),
+    )
 )
 _SAIL_SCOPE_TOKEN_RE = re.compile(
     r'(?P<linkage>\bextern\b' + _SAIL_TOKEN_SPACE + r'"C(?:\+\+)?"' + _SAIL_TOKEN_SPACE + r'\{)|'
@@ -322,7 +327,9 @@ def _awmma_namespace_sub(match):
     return 'nvcuda::wmma' + suffix
 
 
-def _apply_sdk_2v3_map(content: str) -> str:
+def _apply_sdk_compat(content: str) -> str:
+    if 'awmma' in content:
+        content = _AWMMA_REFERENCE_RE.sub(_awmma_namespace_sub, content)
     # Remove global adapters before they become self-aliases rejected by Clang.
     content = _SAIL_LIBRARY_ALIAS_RE.sub(_sail_library_alias_sub, content)
     content = _SAIL_LIBRARY_INCLUDE_RE.sub(lambda m: m.group(0)[5:], content)
@@ -335,9 +342,7 @@ def convert_text(content: str) -> str:
     content, pragma_stash = _protect_pragma_lines(content)
     content, string_stash = _protect_strings(content)
     content = apply_compile_chain(content)
-    if 'awmma' in content:
-        content = _AWMMA_REFERENCE_RE.sub(_awmma_namespace_sub, content)
-    content = _apply_sdk_2v3_map(content)
+    content = _apply_sdk_compat(content)
     content = re.sub(r'(?<![\w-])-lpccl(?![\w-])', '-lnccl', content)
     if _STRING_PATTERN.pattern:
         content = _STRING_PATTERN.sub(
