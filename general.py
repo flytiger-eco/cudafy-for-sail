@@ -5,7 +5,7 @@ five passes:
 
   1. compile chain (compile_chain.py) -- compiler driver rename, arch flags,
      PPU-only defines; runs first so its drop rules see the original flag text;
-  2. SDK 2v3 map -- exact SDK 2.3 identifiers and header filenames;
+  2. SDK 2v3 and WMMA rules -- SDK identifiers, headers and namespace references;
   3. string keys -- map entries that are not plain identifiers (diagnostic
      phrases, header names, include-path fragments, sonames);
   4. identifiers -- exact token lookup plus an underscore-boundary suffix
@@ -78,6 +78,17 @@ _SAIL_LITERAL_OR_COMMENT_RE = re.compile(
     r"(?<!\w)(?:u8|[uUL])?'(?:\\[\s\S]|[^'\\])*'|"
     r'(?P<comment>//[^\r\n]*|/\*[\s\S]*?\*/)'
 )
+_CUDA_WMMA_MEMBERS = (
+    'fragment', 'matrix_a', 'matrix_b', 'accumulator', 'row_major', 'col_major',
+    'mem_row_major', 'mem_col_major', 'layout_t', 'fill_fragment',
+    'load_matrix_sync', 'mma_sync', 'store_matrix_sync',
+)
+_AWMMA_REFERENCE_RE = re.compile(
+    _SAIL_LITERAL_OR_COMMENT_RE.pattern
+    + r'|\bawmma\b(?P<awmma_suffix>{gap}::{gap}(?:{members})\b)'.format(
+        gap=_SAIL_TOKEN_SPACE, members='|'.join(map(re.escape, _CUDA_WMMA_MEMBERS)),
+    )
+)
 _SAIL_SCOPE_TOKEN_RE = re.compile(
     r'(?P<linkage>\bextern\b' + _SAIL_TOKEN_SPACE + r'"C(?:\+\+)?"' + _SAIL_TOKEN_SPACE + r'\{)|'
     + _SAIL_LITERAL_OR_COMMENT_RE.pattern
@@ -96,6 +107,8 @@ _SAIL_GLOBAL_KEYWORDS = {
     'const', 'volatile', 'typedef', 'static', 'extern', 'inline', 'constexpr',
     'consteval', 'constinit', 'thread_local', 'class', 'struct', 'enum', 'union',
     'friend', 'public', 'protected', 'private', 'virtual', 'explicit', 'mutable',
+    '__host__', '__device__', '__global__', '__shared__', '__constant__', '__managed__',
+    '__forceinline__', '__noinline__',
 }
 
 _SDK_2V3_TOKEN_KEYS = sorted(
@@ -294,19 +307,55 @@ def _sail_template_qualifier(prefix):
     return False
 
 
-def _sail_library_namespace_sub(match):
+def _ends_with_declaration_attribute(prefix, closing):
+    tokens = [m.group(0) for m in _SAIL_CPP_TOKEN_RE.finditer(prefix)]
+    opening = '(' if closing == ')' else '['
+    depth = 0
+    for index in range(len(tokens) - 1, -1, -1):
+        token = tokens[index]
+        if token == closing:
+            depth += 1
+        elif token == opening:
+            depth -= 1
+            if depth == 0:
+                if closing == ')':
+                    return index > 0 and tokens[index - 1] in {'alignas', '__attribute__'}
+                return tokens[index:index + 2] == ['[', '['] and tokens[-2:] == [']', ']']
+    return False
+
+
+def _has_nested_namespace_qualifier(match):
     prefix = _sail_reference_prefix(match.string, match.start())
     replacement_start = _sail_macro_replacement_start(prefix)
     if replacement_start is not None:
         prefix = prefix[replacement_start:]
     qualifier = _SAIL_QUALIFIER_RE.search(prefix)
-    if qualifier and qualifier.group('name') not in _SAIL_GLOBAL_KEYWORDS:
-        if qualifier.group('name') != '>' or _sail_template_qualifier(prefix[:qualifier.start() + 1]):
-            return match.group(0)
-    return match.group('library')
+    if not qualifier:
+        return False
+    name = qualifier.group('name')
+    if name in _SAIL_GLOBAL_KEYWORDS:
+        return False
+    if name == '>':
+        return _sail_template_qualifier(prefix[:qualifier.start() + 1])
+    if name in {')', ']'}:
+        return not _ends_with_declaration_attribute(prefix[:qualifier.start() + 1], name)
+    return True
 
 
-def _apply_sdk_2v3_map(content: str) -> str:
+def _sail_library_namespace_sub(match):
+    return match.group(0) if _has_nested_namespace_qualifier(match) else match.group('library')
+
+
+def _awmma_namespace_sub(match):
+    suffix = match.group('awmma_suffix')
+    if suffix is None or _has_nested_namespace_qualifier(match):
+        return match.group(0)
+    return 'nvcuda::wmma' + suffix
+
+
+def _apply_sdk_compat(content: str) -> str:
+    if 'awmma' in content:
+        content = _AWMMA_REFERENCE_RE.sub(_awmma_namespace_sub, content)
     # Remove global adapters before they become self-aliases rejected by Clang.
     content = _SAIL_LIBRARY_ALIAS_RE.sub(_sail_library_alias_sub, content)
     content = _SAIL_LIBRARY_INCLUDE_RE.sub(lambda m: m.group(0)[5:], content)
@@ -319,7 +368,7 @@ def convert_text(content: str) -> str:
     content, pragma_stash = _protect_pragma_lines(content)
     content, string_stash = _protect_strings(content)
     content = apply_compile_chain(content)
-    content = _apply_sdk_2v3_map(content)
+    content = _apply_sdk_compat(content)
     content = re.sub(r'(?<![\w-])-lpccl(?![\w-])', '-lnccl', content)
     if _STRING_PATTERN.pattern:
         content = _STRING_PATTERN.sub(
