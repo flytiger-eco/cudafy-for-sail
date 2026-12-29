@@ -39,10 +39,10 @@ on:
         type: string
         default: '["2.13.0"]'
       sdk_versions:
-        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1'
+        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1, 2.2.2'
         required: false
         type: string
-        default: '["2.2.1"]'
+        default: '["2.2.2"]'
       branch:
         description: 'cudafy repository branch, tag, or full commit SHA; leave empty to use the commit that triggered the workflow'
         required: false
@@ -179,7 +179,7 @@ jobs:
       os_versions: ${{ inputs.os_versions || '["ubuntu2404"]' }}
       runtime_versions: ${{ inputs.runtime_versions || '["13.0.0"]' }}
       torch_versions: ${{ inputs.torch_versions || '["2.13.0"]' }}
-      sdk_versions: ${{ inputs.sdk_versions || '["2.2.1"]' }}
+      sdk_versions: ${{ inputs.sdk_versions || '["2.2.2"]' }}
       branch: ${{ inputs.branch || '' }}
       package_version: ${{ inputs.package_version || 'main' }}
       package_edition: ${{ inputs.package_edition || 'oe' }}
@@ -212,6 +212,7 @@ jobs:
         cd "$TARGET_ROOT"
 
         source /usr/local/PPU_SDK/envsetup.sh
+        pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
         python -m pip install build setuptools==69.5.1 setuptools-scm==9.2.2 wheel==0.45.1 numpy==1.26.4 ninja
         # No setup.py in this repo: build through the pyproject backend.
         python -m build --wheel --no-isolation --outdir dist .' }}

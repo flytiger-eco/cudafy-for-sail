@@ -37,10 +37,10 @@ on:
         type: string
         default: '["2.13.0"]'
       sdk_versions:
-        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1'
+        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1, 2.2.2'
         required: false
         type: string
-        default: '["2.2.1"]'
+        default: '["2.2.2"]'
       branch:
         description: 'cudafy repository branch, tag, or full commit SHA; leave empty to use the commit that triggered the workflow'
         required: false
@@ -177,7 +177,7 @@ jobs:
       os_versions: ${{ inputs.os_versions || '["ubuntu2404"]' }}
       runtime_versions: ${{ inputs.runtime_versions || '["13.0.0"]' }}
       torch_versions: ${{ inputs.torch_versions || '["2.13.0"]' }}
-      sdk_versions: ${{ inputs.sdk_versions || '["2.2.1"]' }}
+      sdk_versions: ${{ inputs.sdk_versions || '["2.2.2"]' }}
       branch: ${{ inputs.branch || '' }}
       package_version: ${{ inputs.package_version || '1.1.0' }}
       package_edition: ${{ inputs.package_edition || 'oe' }}
@@ -201,6 +201,7 @@ jobs:
         python3 "$CUDAFY_ROOT/cudafy.py" deepgemm "$TARGET_ROOT"
         source /usr/local/PPU_SDK/envsetup.sh || true
         cp /usr/local/PPU_SDK/bin/hgobjdump /usr/local/PPU_SDK/CUDA_SDK/bin/cuobjdump
+        pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
         pip install setuptools==69.5.1 setuptools-scm==9.2.2 wheel
         pip install numpy==1.26.4
         export MAX_JOBS=20

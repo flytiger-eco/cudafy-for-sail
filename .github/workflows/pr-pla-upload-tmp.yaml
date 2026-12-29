@@ -70,7 +70,7 @@ concurrency:
 
 env:
   # Schedule runs carry no inputs, so the pinned default below still applies.
-  SAIL_IMAGE: ${{ inputs.sail_image || 'pkg.flytiger-eco.com/docker_release/pytorch:sdk2.2.1-2.13.0-ubuntu24.04-cuda13.0-py312-20261103' }}
+  SAIL_IMAGE: ${{ inputs.sail_image || 'pkg.flytiger-eco.com/docker_release/pytorch:2.13.0-ubuntu24.04-cuda13.0-py312-v2.2.2' }}
 
 jobs:
   build:
@@ -240,6 +240,7 @@ jobs:
             source /usr/local/PPU_SDK/envsetup.sh
             export PPU_SDK_DIR=/usr/local/PPU_SDK
             "$PPU_SDK_DIR/bin/hgcc" --version
+            pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
             python -m pip install setuptools==69.5.1 setuptools-scm==9.2.2 \
               packaging==24.2 wheel==0.45.1 pybind11==2.13.6 ninja==1.11.1.4 \
               numpy==1.26.4 pandas==2.2.3 einops==0.8.1
