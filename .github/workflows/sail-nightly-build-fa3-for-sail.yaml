@@ -37,10 +37,10 @@ on:
         type: string
         default: '["2.13.0"]'
       sdk_versions:
-        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1'
+        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1, 2.2.2'
         required: false
         type: string
-        default: '["2.2.1"]'
+        default: '["2.2.2"]'
       branch:
         description: 'cudafy repository branch, tag, or full commit SHA; leave empty to use the commit that triggered the workflow'
         required: false
@@ -181,7 +181,7 @@ jobs:
       os_versions: ${{ inputs.os_versions || '["ubuntu2404"]' }}
       runtime_versions: ${{ inputs.runtime_versions || '["13.0.0"]' }}
       torch_versions: ${{ inputs.torch_versions || '["2.13.0"]' }}
-      sdk_versions: ${{ inputs.sdk_versions || '["2.2.1"]' }}
+      sdk_versions: ${{ inputs.sdk_versions || '["2.2.2"]' }}
       branch: ${{ inputs.branch || '' }}
       package_version: ${{ inputs.package_version || '3.0.0b1' }}
       package_edition: ${{ inputs.package_edition || 'oe' }}
@@ -208,6 +208,7 @@ jobs:
         export MAX_JOBS=20
         export PYTORCH_SAIL_ARCH="ppu_10;ppu_15"
         export FLASH_ATTENTION_FORCE_BUILD=TRUE
+        pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
         pip install setuptools==75.8.0 packaging==24.2 psutil ninja wheel
 
         BUILD_DIR="$TARGET_ROOT/hopper"

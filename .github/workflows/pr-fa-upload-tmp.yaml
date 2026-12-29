@@ -86,7 +86,7 @@ concurrency:
 
 env:
   # Empty sail_image falls back to this pinned image.
-  SAIL_IMAGE: ${{ inputs.sail_image || 'pkg.flytiger-eco.com/docker_release/pytorch:sdk2.2.1-2.13.0-ubuntu24.04-cuda13.0-py312-20261103' }}
+  SAIL_IMAGE: ${{ inputs.sail_image || 'pkg.flytiger-eco.com/docker_release/pytorch:2.13.0-ubuntu24.04-cuda13.0-py312-v2.2.2' }}
   # Clone base; its head is the default target.
   FA_BRANCH: v2.8.2
   # Schedule events carry no inputs; ref:fa2,fa3 pins each target's
@@ -383,6 +383,7 @@ jobs:
             export MAX_JOBS=20
             export PYTORCH_SAIL_ARCH='ppu_10;ppu_15'
             export FLASH_ATTENTION_FORCE_BUILD=TRUE
+            pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
             pip install 'setuptools==75.8.0' 'packaging==24.2' psutil ninja
 
             if [[ "$VARIANT" == fa3 ]]; then

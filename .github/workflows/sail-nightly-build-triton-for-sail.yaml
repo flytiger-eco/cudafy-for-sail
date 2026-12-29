@@ -37,10 +37,10 @@ on:
         type: string
         default: '[""]'
       sdk_versions:
-        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1'
+        description: 'JSON array; allowed values: 2.1.1, 2.2.0, 2.2.1, 2.2.2'
         required: false
         type: string
-        default: '["2.2.1"]'
+        default: '["2.2.2"]'
       branch:
         description: 'cudafy repository branch, tag, or full commit SHA; leave empty to use the commit that triggered the workflow'
         required: false
@@ -177,7 +177,7 @@ jobs:
       os_versions: ${{ inputs.os_versions || '["ubuntu2404"]' }}
       runtime_versions: ${{ inputs.runtime_versions || '["13.0.0"]' }}
       torch_versions: ${{ inputs.torch_versions || '[""]' }}
-      sdk_versions: ${{ inputs.sdk_versions || '["2.2.1"]' }}
+      sdk_versions: ${{ inputs.sdk_versions || '["2.2.2"]' }}
       branch: ${{ inputs.branch || '' }}
       package_version: ${{ inputs.package_version || '3.7.1+v0.1.0' }}
       package_edition: ${{ inputs.package_edition || 'oe' }}
@@ -199,6 +199,7 @@ jobs:
 
         source /usr/local/PPU_SDK/envsetup.sh || true
         export TRITON_IR_FORMATTER_PATH=/usr/local/PPU_SDK/bin/llvm-irformatter
+        pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
         pip install wheel build setuptools cython packaging setuptools==68.1.2
         pip install -r python/requirements.txt
         export MAX_JOBS=16

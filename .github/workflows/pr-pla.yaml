@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SAIL_IMAGE: pkg.flytiger-eco.com/docker_release/pytorch:sdk2.2.1-2.13.0-ubuntu24.04-cuda13.0-py312-20261103
+  SAIL_IMAGE: pkg.flytiger-eco.com/docker_release/pytorch:2.13.0-ubuntu24.04-cuda13.0-py312-v2.2.2
 
 jobs:
   build-test:
@@ -78,6 +78,7 @@ jobs:
             export CUDA_HOME=/usr/local/PPU_SDK/CUDA_SDK
             export PATH="$CUDA_HOME/bin:$PATH"
             nvcc --version
+            pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
             pip install setuptools==69.5.1 setuptools-scm==9.2.2 \
               packaging==24.2 wheel==0.45.1 pybind11==2.13.6 ninja==1.11.1.4 \
               numpy==1.26.4 pandas==2.2.3 pytest==8.3.5 einops==0.8.1
